@@ -1,4 +1,9 @@
 # TripSplit
+
+**Plan the road. Split the bill.**
+
+🌐 **Live App:** https://tripsplit-9tj6.onrender.com
+
 Collaborative group trip planner with multi-stop routes and expense settlement.
 
 ## Features
@@ -34,6 +39,18 @@ With Postgres: `npm install`, copy `.env.example` to `.env`, set `DATABASE_URL`,
 `node test.js https://your-app-url` (default http://localhost:3000) checks simultaneous edits and date validation. It creates a test trip.
 
 Expense dates, including fixed costs, must fall within the trip dates.
+
+## Verification
+
+- Automated tests: 9/9 passed locally using JSON file storage.
+- PostgreSQL connection verified locally and on Render.
+- Live trip creation and refresh persistence tested.
+- Invite-code joining tested using a separate Incognito session.
+- Route and expense updates synced between two users.
+- Mobile layout manually tested at 400px width.
+
+Note: The automated test suite does not cover every expense-splitting,
+late-joiner, early-leaver or settlement scenario.
 
 ## Late-joiner logic
 Each member has a "charged from" and "left on" date (day level, IST). By default an expense includes only people whose range covers its date. Only the admin can include others. Changing a date removes that person from affected equal, non-fixed splits and re-splits them; exact splits must be edited first. Fixed costs keep their listed people.
