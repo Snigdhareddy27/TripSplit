@@ -1,0 +1,86 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TripSplit</title>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--road:#1f2a37;--sign:#0b6b4f;--stone:#f5b700;--bg:#eef2ef;--bad:#b3261e}
+*{box-sizing:border-box}body{margin:0;font:16px/1.45 Overpass,system-ui,sans-serif;background:var(--bg);color:var(--road)}
+header{background:var(--sign);color:#fff;padding:16px;border-bottom:6px solid var(--stone)}header h1{margin:0}
+main{max-width:640px;margin:auto;padding:12px}
+nav{display:flex;gap:4px;overflow-x:auto;position:sticky;top:0;background:var(--bg);padding:8px 0}
+button,input,select{font:inherit;padding:9px;border:1px solid #aab5ae;border-radius:6px;max-width:100%;background:#fff;color:inherit}
+button{background:var(--road);color:#fff;border:0;cursor:pointer}button.on{background:var(--sign)}
+input:not([type=checkbox]),form>select{width:100%}form{display:grid;gap:8px;margin:8px 0}
+.box{background:#fff;padding:12px;margin:8px 0;border-radius:8px}.stop{border-top:12px solid var(--stone);border-radius:28px 28px 6px 6px}
+.leg{margin-left:28px;border-left:6px dashed var(--road);padding:12px}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.bar{height:10px;background:var(--sign);border-radius:5px}.neg{color:var(--bad)}.pos{color:var(--sign)}a{color:var(--sign)}#msg{position:fixed;bottom:12px;left:12px;right:12px;background:var(--road);color:#fff;padding:12px;border-radius:8px}#msg:empty{display:none}
+</style></head><body><header><h1>TripSplit</h1><div id="sub">Plan the road. Split the bill.</div></header><main id="app">Loading…</main><div id="msg" role="status"></div>
+<script>
+let T,tab='Route',edit,dirty=false,code=new URLSearchParams(location.search).get('trip');
+const $=s=>document.querySelector(s),key=()=>'ts_'+code,token=()=>localStorage.getItem(key());
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const money=p=>(T.currency==='INR'?'₹':T.currency+' ')+(p/100).toLocaleString('en-IN',{minimumFractionDigits:2});
+const who=i=>esc(T.members.find(m=>m.id===i)?.name);
+const opt=(list,sel)=>list.map(x=>{const[v,l]=Array.isArray(x)?x:[x,x];return`<option value="${esc(v)}" ${v===sel?'selected':''}>${esc(l)}</option>`}).join('');
+const inp=(n,label,v='',type='text',extra='required')=>`<label>${label}<input name="${n}" type="${type}" value="${esc(v)}" ${extra}></label>`;
+const say=m=>{$('#msg').textContent=m;clearTimeout(say.t);say.t=setTimeout(()=>$('#msg').textContent='',4000)};
+async function api(path,body){
+  const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers:{'x-token':code&&token()||''},body:body&&JSON.stringify(body)});
+  const j=await r.json();if(!r.ok)throw Error(j.error);return j}
+const enter=r=>{localStorage.setItem('ts_'+r.code,r.token);location.search='?trip='+r.code};
+async function act(a){try{T=await api(`trips/${code}/act`,a);dirty=false;edit=null;render();say('Saved')}catch(e){say(e.message)}}
+async function load(){
+  if(!code)return $('#app').innerHTML=`<div class="box"><button onclick="api('demo',{}).then(enter).catch(e=>say(e.message))">Open demo trip</button></div>
+  <form class="box" data-new><h2>Start a trip</h2>${inp('name','Trip name')}${inp('you','Your name')}${inp('origin','Origin')}${inp('destination','Destination')}${inp('start','Start date','','date')}${inp('end','End date','','date')}${inp('currency','Currency','INR')}<button>Create trip</button></form>
+  <form class="box" data-code>${inp('code','Have a join code?')}<button>Continue</button></form>`;
+  if(!token())return $('#app').innerHTML=`<form class="box" data-join><h2>Join the trip</h2>${inp('you','Your name')}<button>Join trip</button></form>`;
+  if(dirty)return;
+  try{const n=await api('trips/'+code);if(!T||n.version!==T.version){T=n;render()}}catch(e){say(e.message);if(!T)$('#app').textContent=e.message}
+}
+const bars=o=>{const max=Math.max(1,...Object.values(o));return Object.entries(o).map(([k,v])=>`<div class="row"><span>${esc(k)}</span><b>${money(v)}</b></div><div class="bar" style="width:${v/max*100}%"></div>`).join('')||'<p>No expenses yet.</p>'};
+const group=f=>T.expenses.reduce((o,e)=>(o[f(e)]=(o[f(e)]||0)+e.amount,o),{});
+const plan=()=>T.plan.map(p=>`<div class="box row"><span>${who(p.from)} pays ${who(p.to)}</span><b>${money(p.amount)}</b></div>`).join('')||'<div class="box">All settled.</div>';
+const stopFields=s=>`${inp('name','Place',s.name)}${inp('arrive','Arrive',s.arrive,'datetime-local','')}${inp('depart','Depart',s.depart,'datetime-local','')}${inp('stay','Length of stay',s.stay,'text','')}${inp('notes','Notes',s.notes,'text','')}`;
+const gmode={'car/cab':'driving',bike:'bicycling',walking:'walking',bus:'transit',train:'transit',flight:'transit'};
+const views={
+Route:()=>T.stops.map((s,i)=>{const n=T.stops[i+1];return`<div class="box stop"><div class="row"><b>${esc(s.name)}</b><span><button data-a="moveStop" data-id="${s.id}" data-by="-1" aria-label="Move up">↑</button> <button data-a="moveStop" data-id="${s.id}" data-by="1" aria-label="Move down">↓</button> <button data-a="delStop" data-id="${s.id}">Remove</button></span></div>
+<small>${esc([s.arrive&&'Arrive '+s.arrive.replace('T',' '),s.depart&&'Depart '+s.depart.replace('T',' '),s.stay,s.notes].filter(Boolean).join(', '))}</small><details><summary>Edit stop</summary><form data-a="editStop" data-id="${s.id}">${stopFields(s)}<button>Save stop</button></form></details></div>
+${n?`<div class="leg"><select data-mode="${s.id}" aria-label="Travel mode">${opt(T.MODES,s.mode)}</select> <a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(s.name)}&destination=${encodeURIComponent(n.name)}&travelmode=${gmode[s.mode]}">View on map</a></div>`:''}`}).join('')+
+`<form class="box" data-a="addStop"><h3>Add a stop</h3><label>After</label><select name="after">${opt(T.stops.slice(0,-1).map(s=>[s.id,s.name]),T.stops.at(-2).id)}</select>${stopFields({})}<label>Travel mode onward</label><select name="mode">${opt(T.MODES)}</select><button>Add stop</button></form>`,
+Expenses:()=>{const e=T.expenses.find(x=>x.id===edit)||{},d=e.date||[T.start,T.today,T.end].sort()[1];
+return`<form class="box" data-exp>${inp('title','What was it for?',e.title)}${inp('amount','Amount',e.amount?e.amount/100:'','number','required step="0.01" min="0.01" inputmode="decimal"')}<select name="category" aria-label="Category">${opt(T.CATS,e.category||'food')}</select>${inp('date','Date',d,'date',`required min="${T.start}" max="${T.end}"`)}<label>Paid by</label><select name="payer">${opt(T.members.map(m=>[m.id,m.name]),e.payer||T.me)}</select>
+<select name="split" aria-label="Split type">${opt([['equal','Split equally'],['exact','Exact amounts']],e.split)}</select><label><input type="checkbox" name="fixed" ${e.fixed?'checked':''}> Fixed cost booked in advance</label>
+${T.members.map(m=>`<div class="row"><label><input type="checkbox" data-m="${m.id}" ${(e.id?m.id in e.shares:fits(m,d))?'checked':''}> ${esc(m.name)}</label><input style="width:110px" type="number" step="0.01" min="0" data-x="${m.id}" placeholder="exact" value="${e.split==='exact'&&m.id in e.shares?e.shares[m.id]/100:''}"></div>`).join('')}<button>${e.id?'Save changes':'Add expense'}</button></form>`+
+([...T.expenses].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<div class="box"><div class="row"><b>${esc(x.title)}</b><b>${money(x.amount)}</b></div><small>${x.date}, ${x.category}${x.fixed?', fixed':''}. ${who(x.payer)} paid for ${Object.entries(x.shares).map(([k,v])=>who(k)+' '+money(v)).join(', ')}</small><div><button data-edit="${x.id}">Edit</button> <button data-a="delExpense" data-id="${x.id}">Delete</button></div></div>`).join('')||'<p>No expenses yet. Add the first one above.</p>')},
+Balances:()=>T.members.map(m=>`<div class="box row"><span>${esc(m.name)}</span><b class="${T.net[m.id]<0?'neg':'pos'}">${T.net[m.id]<0?'owes':'gets'} ${money(Math.abs(T.net[m.id]))}</b></div>`).join('')+'<h3>If you settled now</h3>'+plan(),
+People:()=>{const admin=T.members.find(m=>m.id===T.me).role==='admin';return`<div class="box">Join code: <b>${esc(code)}</b> <button data-share>Copy invite link</button></div>`+
+T.members.map(m=>`<div class="box"><b>${esc(m.name)}</b> (${m.role}) <br><small>Joined ${new Date(m.joinedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'})} IST<br>Charged from ${m.from||'trip start'}${m.left?', left on '+m.left:''}</small>${admin?`<form data-a="setMember" data-id="${m.id}">${inp('from','Charged from',m.from,'date','')}${inp('left','Left on',m.left,'date','')}<select name="role">${opt(['member','admin'],m.role)}</select><button>Save member</button></form>`:''}</div>`).join('')+
+(admin?`<form class="box" data-a="settings"><h3>Trip settings</h3>${inp('name','Name',T.name)}${inp('start','Start',T.start,'date')}${inp('end','End',T.end,'date')}<button>Save settings</button></form><button data-a="${T.closed?'reopen':'close'}">${T.closed?'Reopen trip':'Close trip'}</button>`:'')},
+Summary:()=>{const total=T.expenses.reduce((s,e)=>s+e.amount,0);return`<h2>${T.closed?'Final summary':'Summary so far'}</h2><div class="box">Total trip cost <h2>${money(total)}</h2></div><div class="box"><h3>By category</h3>${bars(group(e=>e.category))}</div><div class="box"><h3>By day</h3>${bars(Object.fromEntries(Object.entries(group(e=>e.date)).sort()))}</div>
+<div class="box"><h3>Paid and consumed</h3>${T.members.map(m=>`<p><b>${esc(m.name)}</b><br>Paid ${money(T.paid[m.id])}, consumed ${money(T.used[m.id])}</p>`).join('')}</div><h3>Settlement plan</h3>${plan()}<button data-csv>Download CSV</button> <button data-wa>Share on WhatsApp</button>`}};
+const fits=(m,d)=>(!m.from||d>=m.from)&&(!m.left||d<=m.left);
+function render(){$('#sub').textContent=`${T.name}, ${T.start} to ${T.end}${T.closed?' (closed)':''}`;
+  $('#app').innerHTML=`<nav>${Object.keys(views).map(k=>`<button data-tab="${k}" class="${k===tab?'on':''}">${k}</button>`).join('')}</nav>`+views[tab]()}
+document.addEventListener('input',e=>{if(!e.target.dataset.mode)dirty=true});
+document.addEventListener('change',e=>{const t=e.target;
+  if(t.dataset.mode)act({type:'mode',id:t.dataset.mode,mode:t.value});
+  if(t.name==='date'&&t.closest('[data-exp]')&&!edit)T.members.forEach(m=>$(`[data-m="${m.id}"]`).checked=fits(m,t.value))});
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.tab){tab=d.tab;edit=null;dirty=false;render()}
+  if(d.edit){edit=d.edit;dirty=true;render();scrollTo(0,0)}
+  if(d.a&&b.tagName==='BUTTON'&&(!/^(del|close)/.test(d.a)||confirm('Are you sure?')))act({type:d.a,id:d.id,by:+d.by})
+  if('share' in d)navigator.clipboard.writeText(location.href).then(()=>say('Link copied'),()=>say(location.href));
+  if('wa' in d)open('https://wa.me/?text='+encodeURIComponent(T.name+' settlement\n'+T.plan.map(p=>`${T.members.find(m=>m.id===p.from).name} pays ${T.members.find(m=>m.id===p.to).name} ${money(p.amount)}`).join('\n')));
+  if('csv' in d){const q=v=>'"'+String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"',name=i=>T.members.find(m=>m.id===i).name;
+    const rows=[['Date','Title','Category','Amount','Paid by','Split'],...T.expenses.map(x=>[x.date,x.title,x.category,x.amount/100,name(x.payer),Object.entries(x.shares).map(([k,v])=>name(k)+': '+v/100).join('; ')])];
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}));a.download='tripsplit.csv';a.click()}});
+document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target,d=Object.fromEntries(new FormData(f)),btn=e.submitter;
+  if('code' in f.dataset)return location.search='?trip='+encodeURIComponent(d.code.trim());
+  btn.disabled=true;
+  try{
+    if('new' in f.dataset)enter(await api('trips',d));
+    else if('join' in f.dataset)enter(await api(`trips/${code}/join`,d));
+    else if('exp' in f.dataset){const shares={};f.querySelectorAll('[data-m]:checked').forEach(c=>shares[c.dataset.m]=f.querySelector(`[data-x="${c.dataset.m}"]`).value);await act({...d,type:'saveExpense',id:edit,fixed:!!d.fixed,shares})}
+    else await act({...d,type:f.dataset.a,id:f.dataset.id});
+  }catch(err){say(err.message)}finally{btn.disabled=false}});
+load();setInterval(()=>{if(code&&token()&&!document.activeElement.matches('input,select'))load()},4000);
+</script></body></html>
